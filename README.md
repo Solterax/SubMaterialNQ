@@ -2,6 +2,10 @@
 
 SubMaterialNQ is a standalone Dalamud plugin that lowers the quality of whitelisted HQ and collectable stacks in your four personal inventory bags.
 
+## Workshoppa integration
+
+Workshoppa 9.12.6 and later can start the same conversion as `/tonq` through Dalamud IPC. On the framework thread, `SubMaterialNQ.StartV1` returns a run ID or an empty string when busy. Pass the ID to `SubMaterialNQ.StatusV1` to poll for Running, Completed, Failed or Unknown. Only Completed allows automation to continue. A scan with no eligible items completes immediately.
+
 ## Use
 
 1. Install SubMaterialNQ from [Solterax's Dalamud catalogue](https://github.com/Solterax/DalamudPlugins).

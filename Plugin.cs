@@ -38,6 +38,8 @@ public sealed class Plugin : IDalamudPlugin
     private bool startRequested;
     private bool stopRequested;
     private bool reportInChat;
+    private string runId = "";
+    private bool succeeded;
 
     internal Configuration Config { get; }
     internal bool Running => startRequested || remaining != null;
@@ -59,10 +61,14 @@ public sealed class Plugin : IDalamudPlugin
         PluginInterface.UiBuilder.OpenMainUi += Open;
         PluginInterface.UiBuilder.OpenConfigUi += Open;
         Framework.Update += OnUpdate;
+        PluginInterface.GetIpcProvider<string>("SubMaterialNQ.StartV1").RegisterFunc(StartIpc);
+        PluginInterface.GetIpcProvider<string, string>("SubMaterialNQ.StatusV1").RegisterFunc(RunStatus);
     }
 
     public void Dispose()
     {
+        PluginInterface.GetIpcProvider<string>("SubMaterialNQ.StartV1").UnregisterFunc();
+        PluginInterface.GetIpcProvider<string, string>("SubMaterialNQ.StatusV1").UnregisterFunc();
         Framework.Update -= OnUpdate;
         PluginInterface.UiBuilder.Draw -= windows.Draw;
         PluginInterface.UiBuilder.OpenMainUi -= Open;
@@ -110,11 +116,23 @@ public sealed class Plugin : IDalamudPlugin
         PluginInterface.SavePluginConfig(Config);
     }
 
+    // Framework thread only. An empty ticket means another run owns the inventory.
+    private string StartIpc() => Start(inChat: true) ? runId : "";
+
+    private string RunStatus(string ticket)
+    {
+        if (runId.Length == 0 || ticket != runId)
+            return "Unknown";
+        return Running ? "Running" : succeeded ? "Completed" : "Failed";
+    }
+
     internal bool Start(bool inChat = false)
     {
         if (Running)
             return false;
 
+        runId = Guid.NewGuid().ToString("N");
+        succeeded = false;
         reportInChat = inChat;
         startRequested = true;
         return true;
@@ -155,7 +173,8 @@ public sealed class Plugin : IDalamudPlugin
                 remaining = BagInventory.FindTargets(Config.Whitelist);
                 if (remaining == null || remaining.Count == 0)
                 {
-                    Finish(remaining == null ? "Inventory is still loading." : "No whitelisted HQ or collectable stacks found.");
+                    Finish(remaining == null ? "Inventory is still loading." : "No whitelisted HQ or collectable stacks found.",
+                        success: remaining != null && !stopRequested);
                     return;
                 }
                 characterId = Player.ContentId;
@@ -202,7 +221,8 @@ public sealed class Plugin : IDalamudPlugin
 
         if (stopRequested || !remaining!.TryPeek(out var next))
         {
-            Finish(stopRequested ? "Stopped." : "Finished.");
+            Finish(stopRequested ? "Stopped." : "Finished.", success: !stopRequested &&
+                (skipped == 0 || BagInventory.FindTargets(Config.Whitelist) is { Count: 0 }));
             return;
         }
 
@@ -230,8 +250,9 @@ public sealed class Plugin : IDalamudPlugin
         }
     }
 
-    private void Finish(string message)
+    private void Finish(string message, bool success = false)
     {
+        succeeded = success;
         remaining = null;
         submitted = null;
         stopRequested = false;
